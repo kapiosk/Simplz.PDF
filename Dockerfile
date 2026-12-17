@@ -6,8 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# libatomic1: playwright's bundled node driver links against it, and newer
+# python:slim images no longer ship it, so every `playwright` call fails.
 RUN apt-get update \
     && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
