@@ -201,8 +201,38 @@ async fn self_test(state: AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn port() -> String {
+    std::env::var("PORT").unwrap_or_else(|_| "5501".into())
+}
+
+/// `simplz-pdf --healthcheck`: GET /health on the running service and exit 0
+/// if it answers {"status":"ok"}, 1 otherwise. The image's HEALTHCHECK runs
+/// it, since the image has no curl, wget or Python.
+async fn healthcheck(addr: &str) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let check = async {
+        let mut conn = tokio::net::TcpStream::connect(addr).await?;
+        // HTTP/1.0: the server closes the connection after the response.
+        conn.write_all(b"GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n").await?;
+        let mut resp = Vec::new();
+        conn.read_to_end(&mut resp).await?;
+        Ok::<_, anyhow::Error>(String::from_utf8_lossy(&resp).into_owned())
+    };
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(3), check)
+        .await
+        .map_err(|_| anyhow::anyhow!("no answer from {addr} within 3s"))??;
+    let status = resp.lines().next().unwrap_or_default();
+    anyhow::ensure!(status.split_whitespace().nth(1) == Some("200"), "unhealthy: {status}");
+    anyhow::ensure!(resp.contains(r#""status":"ok""#), "unhealthy: unexpected body");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().any(|a| a == "--healthcheck") {
+        return healthcheck(&format!("127.0.0.1:{}", port())).await;
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -227,7 +257,7 @@ async fn main() -> anyhow::Result<()> {
     let addr = format!(
         "{}:{}",
         std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into()),
-        std::env::var("PORT").unwrap_or_else(|_| "5501".into())
+        port()
     );
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("listening on {addr}");
@@ -271,6 +301,37 @@ mod tests {
         assert_eq!(bearer(&h), None);
         h.insert(header::AUTHORIZATION, "tok".parse().unwrap());
         assert_eq!(bearer(&h).as_deref(), Some("Bearer tok"));
+    }
+
+    async fn serve(router: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        addr
+    }
+
+    #[tokio::test]
+    async fn healthcheck_passes_against_the_service() {
+        // /health never touches the browser, so no Chromium is needed here.
+        let state = Arc::new(BrowserManager::new("/nonexistent/chrome".into()));
+        let addr = serve(app(state)).await;
+        healthcheck(&addr).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn healthcheck_fails_on_wrong_status_or_body() {
+        let not_found = serve(Router::new()).await;
+        assert!(healthcheck(&not_found).await.is_err());
+        let bad_body = serve(Router::new().route("/health", get(|| async { "nope" }))).await;
+        assert!(healthcheck(&bad_body).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn healthcheck_fails_when_nothing_listens() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+        assert!(healthcheck(&addr).await.is_err());
     }
 
     #[test]

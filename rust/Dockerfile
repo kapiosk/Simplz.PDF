@@ -69,4 +69,8 @@ RUN ["/usr/local/bin/simplz-pdf", "--self-test"]
 
 EXPOSE 5501
 
+# The image has no curl, wget or Python; the binary checks itself.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["/usr/local/bin/simplz-pdf", "--healthcheck"]
+
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/simplz-pdf"]
