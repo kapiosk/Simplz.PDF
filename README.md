@@ -67,6 +67,40 @@ docker compose ps
 
 The container image installs Chromium and the required Playwright system dependencies during build.
 
+## Tests and Benchmarks
+
+Everything runs in containers; no local Python or Rust toolchain is needed.
+
+- `tests/contract`: black-box HTTP contract tests (pytest). They only talk HTTP, so the same suite checks both the Python service and the Rust port in `rust/`.
+- `tests/fixtures`: a small web server (HTTP on 8080, self-signed HTTPS on 8443) the tests point `/PDFURL` and `/PDFToImage` at, including a slow fetch for network-idle and a page that needs the forwarded bearer token.
+- `tests/bench`: a load benchmark (throughput, p50/p95/p99, errors) plus container measurements over the Docker socket (image size, cold start, idle and peak memory, CPU).
+
+The target container is capped at 4 CPUs and 2 GiB for both implementations, so numbers are comparable.
+
+```powershell
+.\test.ps1 -Impl python                 # build, run contract tests
+.\test.ps1 -Impl rust -Bench            # build, test, benchmark
+.\test.ps1 -Impl rust -SkipBuild -NoTests -Bench -Seconds 20
+.\compare.ps1                           # tests/results/comparison.md
+```
+
+Results (JSON, JUnit XML, comparison) are written to `tests/results/`.
+
+## Rust Port
+
+`rust/` is a port of the service to Rust (axum + a small Chrome DevTools Protocol client). It keeps the HTTP contract, launches the same `chrome-headless-shell` build with the same flags Playwright uses, and gives every request its own browser context. Differences:
+
+- Chromium is started when the service starts instead of on the first request.
+- Browser contexts are disposed after the response is sent rather than before.
+- No Python or Node in the runtime image.
+
+```powershell
+docker build -t simplz-pdf:rust rust
+docker run --rm -p 5501:5501 simplz-pdf:rust
+```
+
+Settings (environment): `PORT` (5501), `HOST` (0.0.0.0), `CHROME_PATH` (default: found under `/ms-playwright`), `MAX_BODY_BYTES` (256 MiB), `RUST_LOG` (info).
+
 ## PowerShell Deployment Script
 
 For Windows environments, use the bundled deployment script:

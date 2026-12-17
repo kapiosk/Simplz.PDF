@@ -1,0 +1,46 @@
+# Test and benchmark harness. Run through ../test.ps1, which sets TARGET_IMAGE
+# and the project name, e.g.  .\test.ps1 -Impl rust -Bench
+#
+# The target gets the same CPU and memory limits whichever implementation it
+# is, so benchmark numbers are comparable.
+
+name: ${HARNESS_PROJECT:-simplz-harness}
+
+services:
+  fixtures:
+    build: .
+    image: simplz-pdf-harness:local
+    command: ["python", "fixtures/server.py"]
+
+  target:
+    image: ${TARGET_IMAGE:?set TARGET_IMAGE}
+    container_name: ${HARNESS_PROJECT:-simplz-harness}-target
+    cpus: ${TARGET_CPUS:-4}
+    mem_limit: ${TARGET_MEM:-2g}
+    depends_on: [fixtures]
+
+  tests:
+    image: simplz-pdf-harness:local
+    profiles: [tests]
+    command: ["pytest", "-q", "-p", "no:cacheprovider", "contract", "--junitxml=/results/${BENCH_LABEL:-target}-junit.xml"]
+    environment:
+      TARGET_URL: http://target:5501
+    volumes:
+      - ./results:/results
+    depends_on: [target, fixtures]
+
+  bench:
+    image: simplz-pdf-harness:local
+    profiles: [bench]
+    command: ["python", "bench/bench.py"]
+    environment:
+      TARGET_URL: http://target:5501
+      TARGET_CONTAINER: ${HARNESS_PROJECT:-simplz-harness}-target
+      TARGET_IMAGE: ${TARGET_IMAGE}
+      BENCH_LABEL: ${BENCH_LABEL:-target}
+      BENCH_SECONDS: ${BENCH_SECONDS:-10}
+      BENCH_ONLY: ${BENCH_ONLY:-}
+    volumes:
+      - ./results:/results
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on: [target, fixtures]
