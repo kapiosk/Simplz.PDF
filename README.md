@@ -99,6 +99,8 @@ docker build -t simplz-pdf:rust rust
 docker run --rm -p 5501:5501 simplz-pdf:rust
 ```
 
+The Rust image is the published one: `.\build-push.ps1` builds it and pushes `dockerregistry.beluggaservices.com/simplz-pdf:rust-<commit>` and `:latest`. `.\build-push.ps1 -Impl python` pushes the Python service as `:python-<commit>` and leaves `:latest` alone unless you add `-Latest`.
+
 The image has its own `HEALTHCHECK` (`simplz-pdf --healthcheck`, which GETs `/health` on `127.0.0.1:$PORT`), so compose files need no healthcheck for it. The image has no Python, curl or wget.
 
 Settings (environment): `PORT` (5501), `HOST` (0.0.0.0), `CHROME_PATH` (default: found under `/ms-playwright`), `MAX_BODY_BYTES` (256 MiB), `RUST_LOG` (info).

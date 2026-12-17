@@ -4,19 +4,20 @@ param(
     [SecureString]$Password,
     [switch]$SkipBuild,
     [ValidateSet("python", "rust")]
-    [string]$Impl = "python",
+    [string]$Impl = "rust",
     [switch]$Latest
 )
 
 $ErrorActionPreference = "Stop"
 
-### Builds the Simplz.PDF image and pushes it to the private registry as :<Tag> and :latest.
-### -Impl rust builds the Rust port in rust/ and tags it rust-<commit>; it moves :latest only with -Latest.
+### Builds the Simplz.PDF image and pushes it to the private registry.
+### Default: the Rust service in rust/, tagged rust-<commit> and :latest.
+### -Impl python builds the legacy Python service, tagged python-<commit>; it moves :latest only with -Latest.
 ### Credentials: pass -Username / -Password, or set REGISTRY_USERNAME / REGISTRY_PASSWORD, or you will be prompted.
 # .\build-push.ps1
 # .\build-push.ps1 -Tag 1.4.0
 # .\build-push.ps1 -SkipBuild
-# .\build-push.ps1 -Impl rust
+# .\build-push.ps1 -Impl python
 
 $registry = "dockerregistry.beluggaservices.com"
 $localImage = "simplz-pdf:local"
@@ -31,11 +32,11 @@ if (-not $Tag) {
         throw "Could not determine the git commit for the image tag. Pass -Tag explicitly."
     }
 
-    if ($Impl -eq "rust") { $Tag = "rust-$Tag" }
+    $Tag = "$Impl-$Tag"
 }
 
 $tags = @($Tag)
-if ($Impl -eq "python" -or $Latest) { $tags += "latest" }
+if ($Impl -eq "rust" -or $Latest) { $tags += "latest" }
 
 if (-not $Username) { $Username = $env:REGISTRY_USERNAME }
 if (-not $Username) { $Username = Read-Host "Registry username" }
